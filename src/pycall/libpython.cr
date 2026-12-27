@@ -3,7 +3,13 @@
 # Оригинал грузит libpython через dlopen в рантайме; порт линкуется
 # компиляции-time (см. PLAN.md «Отклонения»).
 
-@[Link("python3.13")]
+# На Windows импорт-библиотека CPython называется python313.lib (без точки),
+# на Unix — libpython3.13.so / libpython3.13.dylib.
+{% if flag?(:windows) %}
+  @[Link("python313")]
+{% else %}
+  @[Link("python3.13")]
+{% end %}
 lib LibPy
   alias PyObjectT = Void
 

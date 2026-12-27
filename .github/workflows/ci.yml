@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# Версия Python жёстко зафиксирована: oracle/expected.yml снят с 3.13.7.
+env:
+  PYTHON_VERSION: "3.13.7"
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux (x86_64)
+            os: ubuntu-latest
+          - name: macOS (arm64)
+            os: macos-latest
+          - name: Windows (x86_64)
+            os: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: crystal-lang/install-crystal@v1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      # Шард линкуется с libpython компиляции-time (`@[Link("python3.13")]`),
+      # поэтому компилятору и собранному бинарнику нужен каталог с библиотекой.
+      # PYTHONHOME нужен, чтобы встроенный интерпретатор нашёл stdlib.
+      - name: Locate libpython (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          PY_PREFIX="$(python3 -c 'import sys; print(sys.prefix)')"
+          LIBDIR="$(python3 -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')"
+          # `-lpython3.13` требует безверсионный symlink — в некоторых сборках его нет.
+          if [ ! -e "$LIBDIR/libpython3.13.so" ] && [ -e "$LIBDIR/libpython3.13.so.1.0" ]; then
+            ln -s libpython3.13.so.1.0 "$LIBDIR/libpython3.13.so"
+          fi
+          if [ ! -e "$LIBDIR/libpython3.13.dylib" ] && [ -e "$LIBDIR/../Python" ]; then
+            ln -s ../Python "$LIBDIR/libpython3.13.dylib"
+          fi
+          ls -la "$LIBDIR" | grep -i libpython || {
+            echo "::error::libpython3.13 not found in $LIBDIR"
+            find "$PY_PREFIX" -iname 'libpython*' -o -iname 'Python' | head -20
+            exit 1
+          }
+          {
+            echo "PYTHONHOME=$PY_PREFIX"
+            echo "LIBRARY_PATH=$LIBDIR"
+            echo "PKG_CONFIG_PATH=$LIBDIR/pkgconfig"
+            echo "LD_LIBRARY_PATH=$LIBDIR"
+            echo "DYLD_FALLBACK_LIBRARY_PATH=$LIBDIR"
+          } >> "$GITHUB_ENV"
+
+      - name: Locate libpython (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $py = python -c "import sys; print(sys.prefix)"
+          $libs = Join-Path $py 'libs'
+          if (-not (Test-Path (Join-Path $libs 'python313.lib'))) {
+            Get-ChildItem $py -Recurse -Filter 'python3*.lib' | Select-Object -ExpandProperty FullName
+            throw "python313.lib not found in $libs"
+          }
+          # Импорт-библиотека: libs\python313.lib; сама python313.dll лежит в $py
+          # и уже есть в PATH после setup-python.
+          Add-Content $env:GITHUB_ENV "LIBRARY_PATH=$libs"
+          Add-Content $env:GITHUB_ENV ("LIB=" + ("$libs;" + $env:LIB).TrimEnd(';'))
+
+      - name: Print environment
+        run: |
+          crystal --version
+          python --version
+          python -c "import sysconfig; print(sysconfig.get_config_var('LIBDIR'))"
+
+      - name: Install dependencies
+        run: shards install
+
+      - name: Run specs
+        run: crystal spec
+
+      - name: Build smoke example
+        run: crystal build examples/smoke.cr --release --no-debug -o dist/smoke
+
+      - name: Run smoke example
+        run: ./dist/smoke
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-${{ runner.os }}-${{ runner.arch }}
+          path: dist/
+          if-no-files-found: error

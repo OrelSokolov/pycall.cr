@@ -1,5 +1,7 @@
 # pycall.cr
 
+[![CI](https://github.com/OrelSokolov/pycall.cr/actions/workflows/ci.yml/badge.svg)](https://github.com/OrelSokolov/pycall.cr/actions/workflows/ci.yml)
+
 A Crystal port of [mrkn/pycall](https://github.com/mrkn/pycall) — call
 Python from Crystal through the **CPython C API** (libpython), with
 reference counting, GIL management, typed wrappers for list/dict/tuple/
@@ -111,3 +113,9 @@ crystal run examples/smoke.cr
 
 Oracle: values recorded with real Python 3.13.7 (`oracle/expected.yml`)
 and replayed by the Crystal specs.
+
+CI (`.github/workflows/ci.yml`) runs `crystal spec` and builds
+`examples/smoke.cr` on Linux, macOS and Windows with Python 3.13.7
+(the version the oracle was recorded against). The compiler must find
+`libpython3.13` (`LIBRARY_PATH` on Unix, `libs\python313.lib` on Windows)
+and an embedded interpreter needs `PYTHONHOME` to locate the stdlib.
