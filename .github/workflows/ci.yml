@@ -27,17 +27,17 @@ jobs:
       matrix:
         include:
           - name: Linux (x86_64)
-            os: ubuntu-latest
+            os: ubuntu-24.04 # ubuntu-latest (26.04) не имеет сборки python 3.13.7 в setup-python
           - name: macOS (arm64)
             os: macos-latest
           - name: Windows (x86_64)
             os: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: crystal-lang/install-crystal@v1
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
@@ -99,13 +99,18 @@ jobs:
         run: crystal spec
 
       - name: Build smoke example
-        run: crystal build examples/smoke.cr --release --no-debug -o dist/smoke
+        shell: bash
+        run: |
+          mkdir -p dist
+          crystal build examples/smoke.cr --release --no-debug -o dist/smoke
+          ls -la dist
 
       - name: Run smoke example
+        shell: bash
         run: ./dist/smoke
 
       - name: Upload binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: smoke-${{ runner.os }}-${{ runner.arch }}
           path: dist/
